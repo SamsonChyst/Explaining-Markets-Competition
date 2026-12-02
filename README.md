@@ -1,5 +1,5 @@
 
-# ExplaWenWeng Markets: Rule-Based LLM Agent
+# Explaining Markets: Rule-Based LLM Agent
 
 An LLM-based agent for explaining abnormal stock returns following quarterly earnings announcements.
 
@@ -118,4 +118,4 @@ The deployed application receives signed competition webhooks, verifies incoming
 
 ---
 
-*All reported R^2 values refer to the Q3 2026 evaluation. Strategy B results originate from this implementation, while Strategy A results are external platform benchmarks.*
+*All reported R² values refer to the Q3 2026 evaluation. Strategy B results originate from this implementation, while Strategy A results are external platform benchmarks.*
