@@ -1,188 +1,121 @@
-# Explaining Markets — Modal starter
 
-<p align="center">
-  <img src="docs/images/submission_flow.png" alt="Submission flow: the competition platform signs and delivers an event webhook to your endpoint, your predict() returns a percentile per asset, and the app submits it back to the API — all inside your 5-minute window." width="800">
-</p>
+# ExplaWenWeng Markets: Rule-Based LLM Agent
 
-A minimal [Modal](https://modal.com) starter for the [Explaining Markets
-competition](https://explainingmarkets.ai/). Deploy a signed webhook receiver, verify events, and submit
-predictions from Python.
+An LLM-based agent for explaining abnormal stock returns following quarterly earnings announcements.
 
-**Edit `predict.py`. Everything else is plumbing.**
+This repository contains my implementation of **Strategy B**, developed and evaluated in the Explaining Markets competition.
 
+The project focuses on extracting financial signals from earnings call facts and translating them into a predicted percentile of the market reaction.
+
+**Note:** Strategy A results presented below come from the existing Explaining Markets benchmark. Strategy A was not implemented as part of this repository.
+
+## What We built
+
+We implemented a three-stage prediction pipeline using **Mistral Large**:
+
+1. **Industry classification:** Map each company to one of the 12 Fama-French industry groups.
+2. **Rule-based analysis:** Evaluate earnings call facts against a set of financial and textual signals, adjusting the baseline percentile accordingly.
+3. **Consistency check:** Review the prediction against the supplied facts. Predictions flagged as insufficiently supported are reset to the neutral value of `0.50`.
+
+The agent uses:
+- Management guidance revisions.
+- Gross margin relative to industry benchmarks.
+- Revenue growth and contraction.
+- Weak or cautious management language.
+- Adjustments for non-recurring accounting items.
+
+### Industry benchmarks
+
+We constructed industry-level benchmarks using 2025 Compustat data accessed through WRDS.
+
+The dataset includes median gross margins and ROE across 12 Fama-French industries. ROE was derived using the DuPont decomposition.
+
+### Instruction development
+
+The rule set was developed through an iterative instruction-generation and validation process combining ideas from:
+
+- **GEPA (Genetic-Pareto):** Reflective instruction optimization and candidate selection.
+- **ACE (Agentic Context Engineering):** Incremental development of a structured set of rules.
+
+The development process used 6,134 historical events from Q4 2025 to Q2 2026, with chronological separation between training and validation data.
+
+## Evaluation
+
+The final evaluation was conducted in real time on **561 earnings announcement events from Q3 2026**.
+
+The target variable is the quarterly cross-sectional percentile of a stock's one-day excess return relative to VTI:
+
+- `0.00`: Most negative market reaction.
+- `0.50`: Median market reaction.
+- `1.00`: Most positive market reaction.
+
+Model performance is measured by the increase in R-squared over a baseline regression using earnings surprise alone.
+
+### Results
+
+| Strategy | Model | Input | R² | ΔR² |
+|---|---|---|---:|---:|
+| Earnings surprise baseline | - | - | 0.098 | - |
+| Strategy A (benchmark) | Gemini Flash | Full transcript | 0.235 | 0.138 |
+| Strategy A (benchmark) | Gemini Flash | Extracted facts | 0.232 | 0.135 |
+| Strategy A (benchmark) | GPT-5 nano | Full transcript | 0.189 | 0.091 |
+| Strategy A (benchmark) | GPT-5 nano | Extracted facts | 0.201 | 0.103 |
+| **Strategy B (this repository)** | **Mistral Large** | **Facts + industry benchmarks** | **0.154** | **0.056** |
+
+Strategy A figures are reported by Explaining Markets and are included strictly as external benchmarks. Only Strategy B was implemented in this repository.
+
+### Key findings
+
+- **Positive explanatory contribution:** Strategy B increased R² from 0.098 to 0.154, an improvement of 0.056.
+- **Statistical significance:** The improvement was statistically significant (F = 36.9).
+- **External benchmark comparison:** Strategy A achieved higher R² values (0.189 to 0.235). However, the comparison is not controlled because the strategies use different models and instruction workflows.
+- **Industry benchmarks:** Their independent contribution could not be established, as a separate experiment without industry benchmarks was not conducted.
+
+Overall, the implemented agent demonstrated that a structured, rule-based LLM workflow can extract additional explanatory information from earnings call data beyond conventional earnings surprise.
+
+## Tech Stack
+
+- Python
+- Mistral Large API
+- Modal
+- FastAPI
+- Pandas / NumPy
+- Statistical modeling and regression analysis
+- WRDS / Compustat
+
+## Project Structure
+
+```text
+predict.py                 Strategy B prediction logic
+modal_app.py               FastAPI application and webhook handler
+src/explaining_markets/    API client, signature verification and helpers
+tests/                     Prediction and webhook verification tests
 ```
-predict.py                 ← your strategy lives here
-modal_app.py               ← FastAPI app + webhook handler (don't touch)
-src/explaining_markets/    ← config, verifier, API client, helpers (plumbing)
-tests/                     ← predict shape + webhook verification
-```
 
-When an event fires, the competition sends a **signed webhook** to your URL. This
-app verifies the signature, calls your `predict(event)`, and POSTs the result back
-to the API — all before it ACKs the webhook, so you're always inside your deadline.
+## Running
 
----
-
-## Prerequisites
-
-This repo uses [uv](https://docs.astral.sh/uv/) — install it from the
-[uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
-
-> **Prefer pip?** Run `python -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"`
-> instead of `uv sync`, and drop the `uv run` prefix from every command below.
-
-## Quickstart
-
-### 0. Install and sign in to Modal
+Install dependencies:
 
 ```bash
 uv sync
 ```
 
-If you're new to Modal, create a free account and authenticate (one time — skip if
-you already have a Modal token on this machine):
+Configure the required API credentials in `.env` using `.env.example` as a template.
 
-```bash
-uv run modal setup
-```
-
-### 1. Create an account and your first submission
-
-Go to [Explaining Markets](https://portal-beta.explainingmarkets.ai) and click
-**Sign in** at the top right, then **Create an account**, and complete the
-sign-up flow.
-
-Once you're in, create a submission from the
-[Submissions](https://portal-beta.explainingmarkets.ai/submissions) page and
-give it a public name. You'll land on its **Overview** tab, which has a
-**Setup checklist** that walks you through the rest:
-
-> **Credentials → Webhook URL → Submission is live → Verify your endpoint works**
-
-The next steps map onto that checklist; the submission goes live automatically once
-the first two are done.
-
-### 2. Initialize credentials (checklist: *Credentials*)
-
-Click **Initialize credentials** (the checklist's first item) to mint your **API
-key** and **webhook signing secret**. A dialog shows them **once**, under the
-heading *"Ready to paste into .env"*, already formatted — exactly the two lines this
-starter needs:
-
-> `EM_API_KEY=...`
->
-> `EM_WEBHOOK_SECRET=whsec_...`
-
-Click **Copy** (the dialog won't let you continue until you do) — you won't see
-these again, so don't close it before the next step. (The API key authenticates
-your prediction requests; the signing secret verifies incoming webhooks.)
-
-**Note:** If you ever need new credentials — e.g., because they were accidentally
-leaked — that same item becomes **Replace credentials**. Clicking it mints a new set
-you can use to continue from **Step 3**.
-
-### 3. Put your credentials in `.env`
-
-Create your `.env` from the template, then paste the copied box into it, replacing
-the two placeholder lines:
-
-```bash
-cp .env.example .env
-```
-
-That's the whole secret setup — Modal reads `.env` automatically at deploy time, so
-there's no command to run. (`.env` is gitignored; never commit it. Add
-`OPENAI_API_KEY` here too if you want real LLM predictions instead of the baseline.)
-
-### 4. Deploy
-
-```bash
-uv run modal deploy modal_app.py
-```
-
-Modal prints a persistent public URL like
-`https://<your-workspace>--explaining-markets.modal.run`. **That URL is your webhook
-URL — copy it as-is, nothing to append.** The deployment keeps running after you
-close your laptop.
-
-### 5. Set your webhook URL, go live, and verify
-
-Back on the Overview checklist, do **Webhook URL**: paste the URL from the previous
-step (it must be reachable over HTTPS in production; `http://` is allowed in dev)
-and click **Save webhook URL**. As soon as credentials and a URL are both set,
-**Submission is live** flips on automatically — no extra action.
-
-The last item, **Verify your endpoint works**, is optional but recommended. Click
-**Send test event** to send a synthetic delivery. Your handler verifies it, sees
-`event_type == "TEST"`, and ACKs with 200 without submitting; the checklist then
-shows *"Your endpoint responded successfully."* If it doesn't appear right away,
-check the **Health** tab for rolling delivery counters.
-
-### 6. Edit `predict.py`
-
-This is the only file you edit. `predict(event)` is called once per event after
-verification; return one prediction per focal asset:
-
-```python
-def predict(event: dict) -> list[dict]:
-    return [
-        {"identifier_value": "AAPL", "predicted_percentile": 0.92},
-    ]
-```
-
-`predicted_percentile` is a float in `[0, 1]` — where you think the asset's
-next-day *unexpected* return lands in its historical distribution (0 = worst,
-0.50 = median, 1 = best). The default implementation asks an OpenAI model for a
-calibrated percentile; with no `OPENAI_API_KEY` set it returns `0.5` so the
-round-trip works before you plug in your real model.
-
-Re-deploy after editing:
-
-```bash
-uv run modal deploy modal_app.py
-```
-
-Only your first submission for an event is scored — re-POSTing the same event is
-accepted but won't overwrite it, so get it right the first time.
-
----
-
-## Run the tests
+Run the tests:
 
 ```bash
 uv run pytest
 ```
 
-Both suites run fully offline — no API key, no network. One checks that
-`predict()` returns the right shape; the other verifies the webhook verifier
-against the competition's frozen, published signing vectors.
+Deploy to Modal:
+
+```bash
+uv run modal deploy modal_app.py
+```
+
+The deployed application receives signed competition webhooks, verifies incoming events, executes `predict(event)` and submits predictions to the Explaining Markets API.
 
 ---
 
-## Troubleshooting
-
-Webhook signatures cover the **exact bytes** the server sent. The most common
-mistakes (all handled correctly by `modal_app.py`, but worth knowing if you
-customize it):
-
-- **Re-serializing the body before verification.** `json.dumps(json.loads(body))`
-  reorders keys and adds spaces — verification fails. Always verify the raw bytes.
-- **Using `request.json()` instead of `request.body()`.** Same issue: the parsed
-  dict is no longer the original byte string. The handler reads `await
-  request.body()`.
-- **Ignoring the timestamp.** The verifier defaults to a 5-minute tolerance. If
-  your clock drifts, pass `tolerance_seconds=` to `verify_webhook`.
-- **Not deduping on `Webhook-Id`.** The server retries on 5xx and timeout, so the
-  same event can arrive more than once. This app dedupes via a `modal.Dict`.
-
-If predictions aren't landing: confirm your `.env` has `EM_API_KEY` and
-`EM_WEBHOOK_SECRET` filled in (then re-deploy so Modal reloads it), that the
-submission shows as live (the checklist's **Submission is live** item), and that
-you pasted the deploy URL into the portal. The **Health** tab's prediction counter
-should increment for non-TEST events.
-
-If `modal deploy` errors that it can't find `.env`, you're missing the file —
-`cp .env.example .env` and fill it in. Modal needs it present at deploy time.
-
-For queue-based processing, swapping the vendored verifier for a published
-package, and other extensions, see [`docs/advanced.md`](docs/advanced.md).
+*All reported R^2 values refer to the Q3 2026 evaluation. Strategy B results originate from this implementation, while Strategy A results are external platform benchmarks.*
